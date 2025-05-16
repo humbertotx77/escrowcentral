@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Escrow DApp con MetaMask</title>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+</head>
+<body>
+  <button id="connectBtn">Conectar Wallet</button>
+  <div id="status"></div>
+
+  <h3>Crear Acuerdo</h3>
+  <label><input type="checkbox" id="usarToken"/> Usar Token ERC-20</label><br>
+  <input id="tokenAddress" placeholder="Dirección Token (solo si usas token)" style="width: 300px;" /><br>
+  <input id="vendedor" placeholder="Dirección Vendedor" style="width: 300px;" />
+  <input id="nombreComprador" placeholder="Nombre Comprador" />
+  <input id="nombreVendedor" placeholder="Nombre Vendedor" />
+  <input id="monto" placeholder="Monto (ETH o token, según)" />
+  <button id="crearBtn" disabled>Crear Acuerdo</button>
+
+  <script>
+    let web3;
+    let cuenta;
+    let contract;
+    let usaToken = false;
+    let tokenContract;
+
+    const CONTRACT_ABI = [ /* ABI de EscrowCentral aquí */ ];
+    const CONTRACT_ADDRESS = "0x15dd0Bc00c033143157B518E95087073981C9ed9";
+
+    // ABI mínimo ERC20 para approve y transferFrom
+    const ERC20_ABI = [
+      {"constant":false,"inputs":[{"name":"_spender","type":"address"},{"name":"_value","type":"uint256"}],"name":"approve","outputs":[{"name":"","type":"bool"}],"type":"function"},
+      {"constant":true,"inputs":[],"name":"decimals","outputs":[{"name":"","type":"uint8"}],"type":"function"},
+    ];
+
+    async function conectar() {
+      if (window.ethereum && window.ethereum.isMetaMask) {
+        try {
+          await window.ethereum.request({ method: 'eth_requestAccounts' });
+          web3 = new Web3(window.ethereum);
+          const cuentas = await web3.eth.getAccounts();
+          cuenta = cuentas[0];
+          contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+          document.getElementById("status").innerText = "Conectado con MetaMask: " + cuenta;
+          document.getElementById("crearBtn").disabled = false;
+        } catch (error) {
+          alert("Error al conectar MetaMask: " + error.message);
+        }
+      } else {
+        alert("MetaMask no está disponible. Instálalo o actívalo.");
+      }
+    }
+
+    async function crearAcuerdo() {
+      const vendedor = document.getElementById("vendedor").value;
+      const nombreComprador = document.getElementById("nombreComprador").value;
+      const nombreVendedor = document.getElementById("nombreVendedor").value;
+      const montoStr = document.getElementById("monto").value;
+      usaToken = document.getElementById("usarToken").checked;
+      const tokenAddress = document.getElementById("tokenAddress").value.trim();
+
+      if (!web3.utils.isAddress(vendedor)) {
+        alert("Dirección de vendedor inválida");
+        return;
+      }
+
+      if (usaToken) {
+        if (!web3.utils.isAddress(tokenAddress)) {
+          alert("Dirección de token inválida");
+          return;
+        }
+      }
+
+      if (!montoStr || isNaN(montoStr) || Number(montoStr) <= 0) {
+        alert("Monto inválido");
+        return;
+      }
+
+      try {
+        if (usaToken) {
+          // Cargar contrato token
+          tokenContract = new web3.eth.Contract(ERC20_ABI, tokenAddress);
+
+          // Obtener decimales para ajustar monto
+          const decimals = await tokenContract.methods.decimals().call();
+          const montoToken = web3.utils.toBN(Number(montoStr) * (10 ** decimals));
+
+          // Primero aprobar el contrato Escrow para gastar tokens
+          await tokenContract.methods.approve(CONTRACT_ADDRESS, montoToken.toString())
+            .send({ from: cuenta });
+
+          // Cambiar token en el contrato Escrow (esto lo debe hacer el arbitro, ojo!)
+          // Aquí solo llamamos la función para iniciar escrow con token
+          const tx = await contract.methods.iniciarEscrowToken(vendedor, nombreComprador, nombreVendedor, montoToken.toString())
+            .send({ from: cuenta });
+
+          alert("Acuerdo con token creado. ID: " + tx.events.AcuerdoCreado.returnValues.id);
+        } else {
+          // Monto en wei para ETH
+          const montoWei = web3.utils.toWei(montoStr, "ether");
+          const tx = await contract.methods.iniciarEscrowETH(vendedor, nombreComprador, nombreVendedor)
+            .send({ from: cuenta, value: montoWei });
+
+          alert("Acuerdo con ETH creado. ID: " + tx.events.AcuerdoCreado.returnValues.id);
+        }
+      } catch (error) {
+        console.error("Error creando acuerdo:", error);
+        alert("Error al crear el acuerdo: " + error.message);
+      }
+    }
+
+    document.getElementById("connectBtn").onclick = conectar;
+    document.getElementById("crearBtn").onclick = crearAcuerdo;
+  </script>
+</body>
+</html>

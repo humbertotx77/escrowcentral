@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Escrow DApp con MetaMask</title>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+  <style>
+    #status {
+      margin-top: 10px;
+      font-weight: bold;
+    }
+    #txStatus {
+      margin-top: 10px;
+      color: blue;
+    }
+    #txHash {
+      margin-top: 10px;
+      word-break: break-all;
+      color: green;
+    }
+    #errorMsg {
+      margin-top: 10px;
+      color: red;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <button id="connectBtn">Conectar Wallet</button>
+  <div id="status">No conectado</div>
+
+  <h3>Crear Acuerdo</h3>
+  <input id="vendedor" placeholder="Dirección Vendedor" />
+  <input id="nombreComprador" placeholder="Nombre Comprador" />
+  <input id="nombreVendedor" placeholder="Nombre Vendedor" />
+  <input id="monto" placeholder="Monto (ETH)" />
+  <button id="crearBtn" disabled>Crear Acuerdo</button>
+
+  <div id="txStatus"></div>
+  <div id="txHash"></div>
+  <div id="errorMsg"></div>
+
+  <script>
+    let web3;
+    let cuenta;
+    let contract;
+    let usaToken = false;
+
+    const CONTRACT_ABI = [ /* pega aquí el ABI de tu contrato EscrowCentral */ ];
+    const CONTRACT_ADDRESS = "0x15dd0Bc00c033143157B518E95087073981C9ed9";
+
+    async function conectar() {
+      clearMessages();
+      if (window.ethereum && window.ethereum.isMetaMask) {
+        try {
+          await window.ethereum.request({ method: 'eth_requestAccounts' });
+          web3 = new Web3(window.ethereum);
+          const cuentas = await web3.eth.getAccounts();
+          cuenta = cuentas[0];
+          contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+          document.getElementById("status").innerText = "Conectado con MetaMask: " + cuenta;
+          document.getElementById("crearBtn").disabled = false;
+        } catch (error) {
+          showError("Error al conectar MetaMask: " + error.message);
+        }
+      } else {
+        showError("MetaMask no está disponible. Instálalo o actívalo.");
+      }
+    }
+
+    async function crearAcuerdo() {
+      clearMessages();
+      const vendedor = document.getElementById("vendedor").value.trim();
+      const nombreComprador = document.getElementById("nombreComprador").value.trim();
+      const nombreVendedor = document.getElementById("nombreVendedor").value.trim();
+      const montoStr = document.getElementById("monto").value.trim();
+
+      if (!web3.utils.isAddress(vendedor)) {
+        showError("Dirección de vendedor inválida");
+        return;
+      }
+      if (!montoStr || isNaN(montoStr) || Number(montoStr) <= 0) {
+        showError("Monto inválido");
+        return;
+      }
+
+      const monto = web3.utils.toWei(montoStr, "ether");
+
+      try {
+        if (usaToken) {
+          showError("Esta versión no soporta tokens, solo ETH");
+          return;
+        } else {
+          // Mostrar mensaje de envío
+          showTxStatus("Enviando transacción, por favor confirma en MetaMask...");
+
+          const receipt = await contract.methods.iniciarEscrow(vendedor, nombreComprador, nombreVendedor)
+            .send({ from: cuenta, value: monto });
+
+          showTxStatus("¡Acuerdo creado exitosamente!");
+          showTxHash("Hash de la transacción: " + receipt.transactionHash);
+        }
+      } catch (error) {
+        console.error("Error creando acuerdo:", error);
+        showError("Error al crear el acuerdo: " + error.message);
+      }
+    }
+
+    function showTxStatus(message) {
+      document.getElementById("txStatus").innerText = message;
+      document.getElementById("txHash").innerText = "";
+      document.getElementById("errorMsg").innerText = "";
+    }
+    function showTxHash(message) {
+      document.getElementById("txHash").innerText = message;
+    }
+    function showError(message) {
+      document.getElementById("errorMsg").innerText = message;
+      document.getElementById("txStatus").innerText = "";
+      document.getElementById("txHash").innerText = "";
+    }
+    function clearMessages() {
+      document.getElementById("txStatus").innerText = "";
+      document.getElementById("txHash").innerText = "";
+      document.getElementById("errorMsg").innerText = "";
+    }
+
+    document.getElementById("connectBtn").onclick = conectar;
+    document.getElementById("crearBtn").onclick = crearAcuerdo;
+  </script>
+</body>
+</html>
