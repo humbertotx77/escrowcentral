@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Escrow DApp con MetaMask</title>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+    }
+    input, button {
+      margin: 5px 0;
+      padding: 6px;
+      width: 300px;
+      display: block;
+    }
+    #status, #txStatus, #txHash, #errorMsg {
+      margin-top: 10px;
+      font-weight: bold;
+    }
+    #txStatus {
+      color: blue;
+    }
+    #txHash {
+      word-break: break-word;
+      color: green;
+    }
+    #errorMsg {
+      color: red;
+    }
+    #acuerdosContainer {
+      margin-top: 20px;
+    }
+    .acuerdo {
+      border: 1px solid #ccc;
+      padding: 10px;
+      margin-top: 10px;
+      border-radius: 5px;
+      background-color: #f9f9f9;
+    }
+  </style>
+</head>
+<body>
+
+  <button id="connectBtn">🔗 Conectar Wallet</button>
+  <div id="status">❌ No conectado</div>
+
+  <h3>📑 Crear Acuerdo</h3>
+  <input id="vendedor" placeholder="Dirección del Vendedor" value="0x8ba1f109551bD432803012645Ac136ddd64DBA72" />
+  <input id="nombreComprador" placeholder="Nombre del Comprador" value="Juan Pérez" />
+  <input id="nombreVendedor" placeholder="Nombre del Vendedor" value="María López" />
+  <input id="monto" placeholder="Monto (ETH)" type="number" step="0.0001" value="0.001" />
+  <label>
+    <input type="checkbox" id="usaTokenCheckbox" />
+    Usar token (no implementado)
+  </label>
+  <button id="crearBtn" disabled>✅ Crear Acuerdo</button>
+
+  <div id="txStatus"></div>
+  <div id="txHash"></div>
+  <div id="errorMsg"></div>
+
+  <h3>📜 Acuerdos Existentes</h3>
+  <button id="refrescarAcuerdosBtn" disabled>🔄 Refrescar Acuerdos</button>
+  <div id="acuerdosContainer"></div>
+
+  <script>
+    let web3;
+    let cuenta;
+    let contract;
+
+    const CONTRACT_ABI = [
+      {
+        "inputs": [
+          { "internalType": "address", "name": "_vendedor", "type": "address" },
+          { "internalType": "string", "name": "_nombreComprador", "type": "string" },
+          { "internalType": "string", "name": "_nombreVendedor", "type": "string" },
+          { "internalType": "bool", "name": "_usaToken", "type": "bool" },
+          { "internalType": "address", "name": "_tokenAddress", "type": "address" },
+          { "internalType": "uint256", "name": "_monto", "type": "uint256" }
+        ],
+        "name": "iniciarEscrow",
+        "outputs": [
+          { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "payable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "contador",
+        "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }],
+        "name": "acuerdos",
+        "outputs": [
+          { "internalType": "address", "name": "comprador", "type": "address" },
+          { "internalType": "address", "name": "vendedor", "type": "address" },
+          { "internalType": "uint256", "name": "monto", "type": "uint256" },
+          { "internalType": "string", "name": "nombreComprador", "type": "string" },
+          { "internalType": "string", "name": "nombreVendedor", "type": "string" },
+          { "internalType": "bool", "name": "aprobado", "type": "bool" },
+          { "internalType": "bool", "name": "disputa", "type": "bool" },
+          { "internalType": "bool", "name": "activo", "type": "bool" },
+          { "internalType": "bool", "name": "usaToken", "type": "bool" },
+          { "internalType": "address", "name": "tokenAddress", "type": "address" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
+    ];
+
+    const CONTRACT_ADDRESS = "0x3912d459d31882b23dd180ade54305ee63b5f922";
+
+    async function conectar() {
+      clearMessages();
+      if (window.ethereum && window.ethereum.isMetaMask) {
+        try {
+          await window.ethereum.request({ method: 'eth_requestAccounts' });
+          web3 = new Web3(window.ethereum);
+          const cuentas = await web3.eth.getAccounts();
+          cuenta = cuentas[0];
+          contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+          document.getElementById("status").innerText = "✅ Conectado: " + cuenta;
+          document.getElementById("crearBtn").disabled = false;
+          document.getElementById("refrescarAcuerdosBtn").disabled = false;
+        } catch (error) {
+          showError("Error al conectar MetaMask: " + error.message);
+        }
+      } else {
+        showError("MetaMask no está disponible. Instálalo o actívalo.");
+      }
+    }
+
+    async function crearAcuerdo() {
+      clearMessages();
+
+      const vendedor = document.getElementById("vendedor").value.trim();
+      const nombreComprador = document.getElementById("nombreComprador").value.trim();
+      const nombreVendedor = document.getElementById("nombreVendedor").value.trim();
+      const montoStr = document.getElementById("monto").value.trim();
+      const usaToken = document.getElementById("usaTokenCheckbox").checked;
+
+      if (!web3.utils.isAddress(vendedor)) {
+        showError("Dirección del vendedor inválida.");
+        return;
+      }
+
+      if (!nombreComprador || !nombreVendedor) {
+        showError("Nombre del comprador y vendedor son obligatorios.");
+        return;
+      }
+
+      if (!montoStr || isNaN(montoStr) || Number(montoStr) <= 0) {
+        showError("Monto inválido.");
+        return;
+      }
+
+      const montoBN = web3.utils.toBN(web3.utils.toWei(montoStr, "ether"));
+      const tokenAddress = "0x0000000000000000000000000000000000000000";
+
+      if (usaToken) {
+        showError("Funcionalidad con token aún no implementada.");
+        return;
+      }
+
+      try {
+        showTxStatus("⏳ Enviando transacción, por favor confirma en MetaMask...");
+
+        const receipt = await contract.methods
+          .iniciarEscrow(vendedor, nombreComprador, nombreVendedor, usaToken, tokenAddress, montoBN)
+          .send({ from: cuenta, value: montoBN });
+
+        showTxStatus("✅ Acuerdo creado exitosamente.");
+        showTxHash("📄 Hash: " + receipt.transactionHash);
+        listarAcuerdos();
+      } catch (error) {
+        console.error(error);
+        showError("Error al crear el acuerdo: " + error.message);
+      }
+    }
+
+    async function listarAcuerdos() {
+      clearMessages();
+      const container = document.getElementById("acuerdosContainer");
+      container.innerHTML = "";
+
+      try {
+        const total = await contract.methods.contador().call();
+
+        if (total === "0" || total === 0) {
+          container.innerHTML = "<i>No hay acuerdos.</i>";
+          return;
+        }
+
+        for (let i = 0; i < total; i++) {
+          const acuerdo = await contract.methods.acuerdos(i).call();
+
+          const div = document.createElement("div");
+          div.className = "acuerdo";
+
+          div.innerHTML = `
+            <strong>ID:</strong> ${i}<br/>
+            <strong>Comprador:</strong> ${acuerdo.comprador}<br/>
+            <strong>Vendedor:</strong> ${acuerdo.vendedor}<br/>
+            <strong>Nombre Comprador:</strong> ${acuerdo.nombreComprador}<br/>
+            <strong>Nombre Vendedor:</strong> ${acuerdo.nombreVendedor}<br/>
+            <strong>Monto:</strong> ${web3.utils.fromWei(acuerdo.monto, "ether")} ETH<br/>
+            <strong>Activo:</strong> ${acuerdo.activo ? "Sí" : "No"}<br/>
+            <strong>Aprobado:</strong> ${acuerdo.aprobado ? "Sí" : "No"}<br/>
+            <strong>En Disputa:</strong> ${acuerdo.disputa ? "Sí" : "No"}<br/>
+            <strong>Usa Token:</strong> ${acuerdo.usaToken ? "Sí" : "No"}<br/>
+            <strong>Token Address:</strong> ${acuerdo.tokenAddress}
+          `;
+
+          container.appendChild(div);
+        }
+      } catch (error) {
+        showError("Error al listar acuerdos: " + error.message);
+      }
+    }
+
+    function clearMessages() {
+      document.getElementById("txStatus").innerText = "";
+      document.getElementById("txHash").innerText = "";
+      document.getElementById("errorMsg").innerText = "";
+    }
+
+    function showTxStatus(msg) {
+      document.getElementById("txStatus").innerText = msg;
+    }
+    function showTxHash(msg) {
+      document.getElementById("txHash").innerText = msg;
+    }
+    function showError(msg) {
+      document.getElementById("errorMsg").innerText = msg;
+    }
+
+    document.getElementById("connectBtn").addEventListener("click", conectar);
+    document.getElementById("crearBtn").addEventListener("click", crearAcuerdo);
+    document.getElementById("refrescarAcuerdosBtn").addEventListener("click", listarAcuerdos);
+  </script>
+</body>
+</html>

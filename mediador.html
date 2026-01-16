@@ -1,0 +1,1255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Panel de Mediador - Escrow DApp</title>
+  <script src="https://cdn.jsdelivr.net/npm/bn.js@4.12.0/lib/bn.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.8.0/dist/web3.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px auto;
+      max-width: 800px;
+      line-height: 1.5;
+      color: #222;
+      background: #f9f9f9;
+      padding: 20px;
+    }
+    
+    h3 {
+      margin-top: 30px;
+      color: #333;
+    }
+    
+    button {
+      cursor: pointer;
+      background-color: #007bff;
+      color: white;
+      border: none;
+      padding: 10px;
+      margin: 5px 0;
+      font-weight: bold;
+      border-radius: 4px;
+      transition: background-color 0.3s ease;
+    }
+    
+    button:hover:not(:disabled) {
+      background-color: #0056b3;
+    }
+    
+    button:disabled {
+      background-color: #cccccc;
+      cursor: not-allowed;
+    }
+    
+    button.actionBtn {
+      margin-right: 8px;
+      margin-bottom: 8px;
+    }
+    
+    button.resolveBtn {
+      background-color: #28a745;
+    }
+    
+    button.disputeBtn {
+      background-color: #dc3545;
+    }
+    
+    #status {
+      margin: 12px 0;
+      font-weight: 600;
+      word-wrap: break-word;
+      border-radius: 4px;
+      padding: 8px;
+      background-color: #e9ecef;
+    }
+    
+    #acuerdosContainer {
+      margin-top: 20px;
+      font-size: 14px;
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 12px;
+    }
+    
+    .acuerdo {
+  position: relative;
+  transition: all 0.3s ease;
+  margin-bottom: 15px;
+}
+
+.acuerdo.disputa {
+  border-left: 4px solid #dc3545;
+  background-color: #fff0f0;
+}
+
+.acuerdo:hover {
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.actionBtn {
+  transition: all 0.2s ease;
+}
+
+.actionBtn:hover {
+  transform: translateY(-2px);
+}
+
+.disputeBtn {
+  background-color: #dc3545;
+}
+
+.resolveBtn {
+  background-color: #28a745;
+}
+
+[title] {
+  position: relative;
+  cursor: help;
+}
+
+[title]:hover::after {
+  content: attr(title);
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #333;
+  color: #fff;
+  padding: 5px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+  z-index: 100;
+}
+    
+    .acuerdo b {
+      color: #333;
+    }
+    
+    .actions {
+      margin-top: 12px;
+    }
+    
+    .inputPercent {
+      width: 60px;
+      margin-right: 8px;
+      padding: 6px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+    
+    .spinner {
+      border: 4px solid rgba(0, 0, 0, 0.1);
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border-left-color: #09f;
+      animation: spin 1s linear infinite;
+      margin: 20px auto;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    
+    .network-info {
+      margin-top: 10px;
+      font-size: 14px;
+      color: #666;
+    }
+    
+    .error-message {
+      color: #dc3545;
+      font-weight: bold;
+      margin-top: 8px;
+    }
+
+    .arbitro-actions {
+  margin: 20px 0;
+  padding: 15px;
+  background: #f0f8ff;
+  border-radius: 8px;
+  border: 1px solid #d0e3ff;
+}
+
+.arbitro-actions button {
+  margin-right: 10px;
+}
+  </style>
+</head>
+<body>
+
+  <h1>Panel del Mediador/Conciliador</h1>
+  
+  <button id="connectBtn">🔗 Conectar Wallet</button>
+  <div id="status">❌ No conectado</div>
+  <div id="networkInfo" class="network-info"></div>
+
+  <h3>📜 Acuerdos Existentes</h3>
+  <button id="refrescarAcuerdosBtn" disabled>🔄 Refrescar Acuerdos</button>
+  <div id="acuerdosContainer"></div>
+
+  <div id="txStatus" aria-live="polite" role="status"></div>
+  <div id="txHash" aria-live="polite" role="status"></div>
+  <div id="errorMsg" aria-live="assertive" role="alert"></div>
+
+  <div class="arbitro-actions">
+    <button id="cambiarComisionBtn" class="actionBtn">💼 Cambiar Comisión</button>
+    <button id="cambiarArbitroBtn" class="actionBtn">👑 Cambiar Árbitro</button>
+    <button id="recuperarTokensBtn" class="actionBtn">💎 Recuperar Tokens</button>
+  </div>
+  
+  <script>
+    // Variables globales
+    let web3;
+    let cuenta;
+    let contract;
+    let chainId;
+    
+    // Configuración del contrato (usando el mismo ABI que en el cliente)
+    // Configuración del contrato
+    const CONTRACT_ABI = [
+      {
+        "inputs": [],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "comprador",
+            "type": "address"
+          },
+          {
+            "indexed": true,
+            "internalType": "address",
+            "name": "vendedor",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "monto",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "bool",
+            "name": "usaToken",
+            "type": "bool"
+          },
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "tokenAddress",
+            "type": "address"
+          },
+          {
+            "indexed": false,
+            "internalType": "string",
+            "name": "nombreComprador",
+            "type": "string"
+          },
+          {
+            "indexed": false,
+            "internalType": "string",
+            "name": "nombreVendedor",
+            "type": "string"
+          }
+        ],
+        "name": "AcuerdoCreado",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "nuevoArbitro",
+            "type": "address"
+          }
+        ],
+        "name": "ArbitroCambiado",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "nuevaComision",
+            "type": "uint256"
+          }
+        ],
+        "name": "ComisionCambiada",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "name": "DisputaAbierta",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "bool",
+            "name": "aFavorDelVendedor",
+            "type": "bool"
+          }
+        ],
+        "name": "DisputaResuelta",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          }
+        ],
+        "name": "EntregaAprobada",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          {
+            "indexed": true,
+            "internalType": "uint256",
+            "name": "id",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "monto",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "uint256",
+            "name": "porcentaje",
+            "type": "uint256"
+          },
+          {
+            "indexed": false,
+            "internalType": "address",
+            "name": "liberadoA",
+            "type": "address"
+          }
+        ],
+        "name": "FondosLiberados",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "_id",
+            "type": "uint256"
+          }
+        ],
+        "name": "abrirDisputa",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "name": "acuerdos",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "comprador",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "vendedor",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "monto",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "montoLiberado",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "nombreComprador",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "nombreVendedor",
+            "type": "string"
+          },
+          {
+            "internalType": "bool",
+            "name": "aprobado",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "disputa",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "activo",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "usaToken",
+            "type": "bool"
+          },
+          {
+            "internalType": "address",
+            "name": "tokenAddress",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "_id",
+            "type": "uint256"
+          }
+        ],
+        "name": "aprobarEntrega",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "arbitro",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "nuevoArbitro",
+            "type": "address"
+          }
+        ],
+        "name": "cambiarArbitro",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "nuevaComision",
+            "type": "uint256"
+          }
+        ],
+        "name": "cambiarComision",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "comisionPorcentaje",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "contadorAcuerdos",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "_vendedor",
+            "type": "address"
+          },
+          {
+            "internalType": "string",
+            "name": "_nombreComprador",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "_nombreVendedor",
+            "type": "string"
+          },
+          {
+            "internalType": "bool",
+            "name": "_usaToken",
+            "type": "bool"
+          },
+          {
+            "internalType": "address",
+            "name": "_tokenAddress",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "_monto",
+            "type": "uint256"
+          }
+        ],
+        "name": "iniciarEscrow",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "payable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "_id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "_porcentaje",
+            "type": "uint256"
+          }
+        ],
+        "name": "liberarFondos",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "_id",
+            "type": "uint256"
+          }
+        ],
+        "name": "obtenerAcuerdoCompleto",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "comprador",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "vendedor",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "monto",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "montoLiberado",
+            "type": "uint256"
+          },
+          {
+            "internalType": "string",
+            "name": "nombreComprador",
+            "type": "string"
+          },
+          {
+            "internalType": "string",
+            "name": "nombreVendedor",
+            "type": "string"
+          },
+          {
+            "internalType": "bool",
+            "name": "aprobado",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "disputa",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "activo",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "usaToken",
+            "type": "bool"
+          },
+          {
+            "internalType": "address",
+            "name": "tokenAddress",
+            "type": "address"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "_id",
+            "type": "uint256"
+          }
+        ],
+        "name": "obtenerInfoAcuerdo",
+        "outputs": [
+          {
+            "internalType": "address",
+            "name": "comprador",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "vendedor",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "monto",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "montoLiberado",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "aprobado",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "disputa",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "activo",
+            "type": "bool"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "obtenerTotalAcuerdos",
+        "outputs": [
+          {
+            "internalType": "uint256",
+            "name": "",
+            "type": "uint256"
+          }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "address",
+            "name": "tokenAddress",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "amount",
+            "type": "uint256"
+          }
+        ],
+        "name": "recuperarTokensERC20",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          {
+            "internalType": "uint256",
+            "name": "_id",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "liberarAlVendedor",
+            "type": "bool"
+          }
+        ],
+        "name": "resolverDisputa",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "stateMutability": "payable",
+        "type": "receive"
+      }
+    ];
+    const CONTRACT_ADDRESS = "0x9a99b458f2f6e9e4dadcd0f3d50eb806b4bd10d6";
+    const SEPOLIA_CHAIN_ID = "0xaa36a7";
+    
+    // Elementos DOM
+    const connectBtn = document.getElementById("connectBtn");
+    const statusDiv = document.getElementById("status");
+    const refrescarAcuerdosBtn = document.getElementById("refrescarAcuerdosBtn");
+    const acuerdosContainer = document.getElementById("acuerdosContainer");
+    const networkInfo = document.getElementById("networkInfo");
+    document.getElementById("cambiarComisionBtn").addEventListener("click", cambiarComision);
+document.getElementById("cambiarArbitroBtn").addEventListener("click", cambiarArbitro);
+document.getElementById("recuperarTokensBtn").addEventListener("click", recuperarTokens);
+    
+    // ----------------------------------------
+    // Funciones auxiliares
+    // ----------------------------------------
+    
+    function formatAddress(addr) {
+      return addr ? `${addr.slice(0, 6)}...${addr.slice(-4)}` : "0x000...000";
+    }
+    
+    function mostrarSpinner(mostrar) {
+      if (mostrar) {
+        const spinner = document.createElement("div");
+        spinner.className = "spinner";
+        spinner.id = "loadingSpinner";
+        acuerdosContainer.appendChild(spinner);
+      } else {
+        const spinner = document.getElementById("loadingSpinner");
+        if (spinner) spinner.remove();
+      }
+    }
+    
+    function mostrarError(msg) {
+      const errorDiv = document.createElement("div");
+      errorDiv.className = "error-message";
+      errorDiv.textContent = `⚠️ ${msg}`;
+      acuerdosContainer.appendChild(errorDiv);
+    }
+    
+    function toSafeBN(value) {
+      try {
+        if (typeof BN !== 'undefined') {
+          return new BN(value.toString());
+        }
+        return new web3.utils.BN(value.toString());
+      } catch (e) {
+        console.error("Error en toSafeBN:", e);
+        return new BN(0);
+      }
+    }
+    
+    // ----------------------------------------
+    // Conexión y manejo de wallet
+    // ----------------------------------------
+    
+    async function conectarWallet() {
+  try {
+    if (typeof window.ethereum === "undefined") {
+      throw new Error("MetaMask no está instalado");
+    }
+    
+    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    cuenta = accounts[0];
+    web3 = new Web3(window.ethereum);
+    
+    // Verificar red Sepolia (chainId: 11155111)
+    const chainId = await web3.eth.getChainId();
+    if (chainId !== 11155111) {
+      await window.ethereum.request({
+        method: 'wallet_switchEthereumChain',
+        params: [{ chainId: '0xaa36a7' }], // Sepolia
+      });
+    }
+    
+    // Inicializar contrato
+    contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+    
+    // Verificar si la cuenta es el árbitro
+    const arbitroContrato = await contract.methods.arbitro().call();
+    if (arbitroContrato.toLowerCase() !== cuenta.toLowerCase()) {
+      throw new Error("Esta cuenta no está registrada como árbitro en el contrato");
+    }
+    
+    // Actualizar UI
+    statusDiv.textContent = `✅ Conectado como Árbitro: ${formatAddress(cuenta)}`;
+    connectBtn.textContent = "🔒 Desconectar";
+    refrescarAcuerdosBtn.disabled = false;
+    networkInfo.textContent = "Red: Sepolia (Árbitro)";
+    
+    await cargarAcuerdos();
+    
+  } catch (error) {
+    if (error.code === 4001) {
+      statusDiv.textContent = "❌ Conexión rechazada por el usuario";
+    } else {
+      statusDiv.textContent = `❌ Error: ${error.message}`;
+    }
+    console.error(error);
+  }
+}
+
+    
+    function desconectarWallet() {
+      cuenta = null;
+      contract = null;
+      web3 = null;
+      statusDiv.textContent = "❌ No conectado";
+      connectBtn.textContent = "🔗 Conectar Wallet";
+      refrescarAcuerdosBtn.disabled = true;
+      acuerdosContainer.innerHTML = "";
+      networkInfo.textContent = "";
+    }
+
+    function limpiarMensajes() {
+      txStatus.textContent = "";
+      txHash.textContent = "";
+      errorMsg.textContent = "";
+    }
+    
+    // ----------------------------------------
+    // Funciones principales del mediador
+    // ----------------------------------------
+    
+    async function cargarAcuerdos() {
+      if (!contract) {
+          mostrarError("Contrato no inicializado");
+          return;
+      }
+
+      mostrarSpinner(true);
+      acuerdosContainer.innerHTML = "Cargando acuerdos...";
+      limpiarMensajes();
+
+      try {
+          // Obtener eventos de creación
+          const eventos = await contract.getPastEvents('AcuerdoCreado', {
+              fromBlock: 0,
+              toBlock: 'latest'
+          }).catch(() => []);
+
+          if (eventos.length === 0) {
+              acuerdosContainer.innerHTML = "<i>No hay acuerdos para mostrar.</i>";
+              mostrarSpinner(false);
+              return;
+          }
+
+          acuerdosData = [];
+          const batchSize = 3;
+          const delay = ms => new Promise(resolve => setTimeout(resolve, 500));
+
+          for (const evento of eventos) {
+              try {
+                  const id = parseInt(evento.returnValues.id);
+                  
+                  // Obtener datos del contrato
+                  const [basic, full] = await Promise.all([
+                      contract.methods.obtenerInfoAcuerdo(id).call().catch(() => null),
+                      contract.methods.acuerdos(id).call().catch(() => null)
+                  ]);
+
+                  // Construir objeto de acuerdo
+                  const acuerdo = {
+                      id,
+                      comprador: basic?.comprador || evento.returnValues.comprador || "N/A",
+                      vendedor: basic?.vendedor || evento.returnValues.vendedor || "N/A",
+                      monto: basic?.monto ? basic.monto.toString() : evento.returnValues.monto?.toString() || "0",
+                      montoLiberado: basic?.montoLiberado ? basic.montoLiberado.toString() : "0",
+                      aprobado: basic?.aprobado || false,
+                      disputa: basic?.disputa || false,
+                      activo: basic?.activo !== undefined ? basic.activo : true,
+                      nombreComprador: full?.nombreComprador || basic?.nombreComprador || evento.returnValues.nombreComprador || "N/A",
+                      nombreVendedor: full?.nombreVendedor || basic?.nombreVendedor || evento.returnValues.nombreVendedor || "N/A",
+                      usaToken: full?.usaToken || basic?.usaToken || evento.returnValues.usaToken || false,
+                      tokenAddress: full?.tokenAddress || basic?.tokenAddress || evento.returnValues.tokenAddress || '0x000...000',
+                      error: false
+                  };
+
+                  // Validación adicional
+                  if (!acuerdo.comprador || !acuerdo.vendedor || acuerdo.comprador === '0x0000000000000000000000000000000000000000') {
+                      acuerdo.error = true;
+                      acuerdo.message = "Datos inválidos";
+                  }
+
+                  acuerdosData.push(acuerdo);
+
+                  // Actualización progresiva
+                  if (acuerdosData.length % batchSize === 0 || acuerdosData.length === eventos.length) {
+                      renderAcuerdos();
+                      await delay();
+                  }
+
+              } catch (error) {
+                  console.error(`Error en acuerdo ${evento.returnValues.id}:`, error);
+                  acuerdosData.push({
+                      id: parseInt(evento.returnValues.id),
+                      error: true,
+                      message: error.message.includes("revert") ? "Datos no disponibles" : error.message
+                  });
+              }
+          }
+
+          renderAcuerdos();
+      } catch (error) {
+          mostrarError(`Error al cargar: ${error.message}`);
+      } finally {
+          mostrarSpinner(false);
+      }
+    }
+    
+    function renderAcuerdos() {
+      acuerdosContainer.innerHTML = "";
+      
+      if (acuerdosData.length === 0) {
+          acuerdosContainer.innerHTML = "<i>No hay acuerdos para mostrar.</i>";
+          return;
+      }
+      
+      acuerdosData.forEach((acuerdo) => {
+          const div = document.createElement("div");
+          div.className = `acuerdo ${acuerdo.error ? 'error' : ''}`;
+          
+          if (acuerdo.error) {
+              div.innerHTML = `
+                  <div><b>ID:</b> ${acuerdo.id}</div>
+                  <div class="error-message">⚠️ ${acuerdo.message}</div>
+              `;
+              acuerdosContainer.appendChild(div);
+              return;
+          }
+
+          div.innerHTML = `
+              <div><b>ID:</b> ${acuerdo.id}</div>
+              <div><b>Comprador:</b> ${formatAddress(acuerdo.comprador)} (${acuerdo.nombreComprador})</div>
+              <div><b>Vendedor:</b> ${formatAddress(acuerdo.vendedor)} (${acuerdo.nombreVendedor})</div>
+              <div><b>Monto:</b> ${parseContractValue(acuerdo.monto)} ${acuerdo.usaToken ? "Tokens" : "ETH"}</div>
+              <div><b>Monto Liberado:</b> ${parseContractValue(acuerdo.montoLiberado)}</div>
+              <div><b>Usa Token:</b> ${acuerdo.usaToken ? "Sí" : "No"}</div>
+              ${acuerdo.usaToken ? `<div><b>Token:</b> ${formatAddress(acuerdo.tokenAddress)}</div>` : ''}
+              <div><b>Estado:</b> ${renderEstado(acuerdo)}</div>
+              `;
+
+          const accionesDiv = document.createElement("div");
+          accionesDiv.className = "actions";
+          
+          if (cuenta) {
+              if (!acuerdo.aprobado && acuerdo.activo && acuerdo.vendedor.toLowerCase() === cuenta.toLowerCase()) {
+                  const btnAprobar = document.createElement("button");
+                  btnAprobar.className = "actionBtn";
+                  btnAprobar.textContent = "Aprobar Entrega";
+                  btnAprobar.addEventListener("click", () => aprobarEntrega(acuerdo.id));
+                  accionesDiv.appendChild(btnAprobar);
+              }
+
+              if (!acuerdo.aprobado && acuerdo.activo && acuerdo.comprador.toLowerCase() === cuenta.toLowerCase()) {
+                  const btnDisputa = document.createElement("button");
+                  btnDisputa.className = "actionBtn";
+                  btnDisputa.textContent = "Abrir Disputa";
+                  btnDisputa.addEventListener("click", () => abrirDisputa(acuerdo.id));
+                  accionesDiv.appendChild(btnDisputa);
+              }
+
+              if (acuerdo.aprobado && acuerdo.activo && acuerdo.comprador.toLowerCase() === cuenta.toLowerCase()) {
+                  const inputPorcentaje = document.createElement("input");
+                  inputPorcentaje.type = "number";
+                  inputPorcentaje.min = "1";
+                  inputPorcentaje.max = "100";
+                  inputPorcentaje.placeholder = "%";
+                  inputPorcentaje.className = "inputPercent";
+
+                  const btnLiberarParcial = document.createElement("button");
+                  btnLiberarParcial.className = "actionBtn";
+                  btnLiberarParcial.textContent = "Liberar Parcial";
+                  btnLiberarParcial.addEventListener("click", () => {
+                      const val = parseInt(inputPorcentaje.value);
+                      if (isNaN(val) || val < 1 || val > 100) {
+                          alert("Porcentaje inválido (1-100)");
+                          return;
+                      }
+                      liberarFondos(acuerdo.id, val);
+                  });
+
+                  const btnLiberarTotal = document.createElement("button");
+                  btnLiberarTotal.className = "actionBtn";
+                  btnLiberarTotal.textContent = "Liberar Total";
+                  btnLiberarTotal.addEventListener("click", () => liberarFondos(acuerdo.id, 100));
+
+                  accionesDiv.appendChild(inputPorcentaje);
+                  accionesDiv.appendChild(btnLiberarParcial);
+                  accionesDiv.appendChild(btnLiberarTotal);
+              }
+          }
+
+          div.appendChild(accionesDiv);
+          acuerdosContainer.appendChild(div);
+      });
+    }
+
+    function renderEstado(acuerdo) {
+      try {
+          const liberadoBN = toSafeBN(acuerdo.montoLiberado);
+          const totalBN = toSafeBN(acuerdo.monto);
+          
+          if (liberadoBN.gte(totalBN)) {
+              return "Completado";
+          } else if (liberadoBN.gt(new BN(0))) {
+              return "Parcial";
+          } else {
+              return "Pendiente";
+          }
+      } catch (error) {
+          console.error("Error en renderEstado:", error);
+          return "Error";
+      }
+    }
+
+    // Función para parsear valores del contrato de manera segura
+    const parseContractValue = (value) => {
+      if (value === null || value === undefined) return "0";
+      
+      const strValue = value.toString().trim();
+      
+      // Si ya está en formato ETH (ej. "0.001")
+      if (/^[0-9]*\.?[0-9]+$/.test(strValue) && strValue.includes('.')) {
+          return strValue;
+      }
+      
+      // Si es un número en wei
+      if (/^[0-9]+$/.test(strValue)) {
+          try {
+              return web3.utils.fromWei(strValue, 'ether');
+          } catch {
+              return "0";
+          }
+      }
+      
+      return "0"; // Valor por defecto
+    };
+
+// Función adicional para forzar cierre (ejemplo)
+async function forzarCierreAcuerdo(id) {
+  try {
+    mostrarSpinner(true);
+    // Aquí iría la lógica para forzar el cierre
+    // Por ejemplo, podrías llamar a resolverDisputa(id, true) para liberar al vendedor
+    await contract.methods.resolverDisputa(id, true).send({ from: cuenta });
+    alert("Acuerdo cerrado forzosamente");
+    await cargarAcuerdos();
+  } catch (error) {
+    alert(`Error: ${error.message}`);
+  } finally {
+    mostrarSpinner(false);
+  }
+}
+    
+    // ----------------------------------------
+    // Funciones de transacción para el mediador
+    // ----------------------------------------
+    
+    async function liberarFondos(id, porcentaje) {
+      try {
+        mostrarSpinner(true);
+        
+        await contract.methods.liberarFondos(id, porcentaje)
+          .send({ from: cuenta });
+        
+        alert(`✅ Fondos liberados correctamente (${porcentaje}%)`);
+        await cargarAcuerdos();
+        
+      } catch (error) {
+        console.error("Error al liberar fondos:", error);
+        alert(`❌ Error: ${error.message}`);
+      } finally {
+        mostrarSpinner(false);
+      }
+    }
+
+    // Función para cambiar árbitro (nueva)
+async function cambiarArbitro() {
+  const nuevoArbitro = prompt("Ingrese la dirección del nuevo árbitro:");
+  if (!nuevoArbitro) return;
+  
+  try {
+    mostrarSpinner(true);
+    await contract.methods.cambiarArbitro(nuevoArbitro)
+      .send({ from: cuenta });
+    
+    alert(`✅ Árbitro cambiado a ${nuevoArbitro}`);
+    // Verificar si el nuevo árbitro es la cuenta actual
+    const arbitroActual = await contract.methods.arbitro().call();
+    if (arbitroActual.toLowerCase() !== cuenta.toLowerCase()) {
+      desconectarWallet();
+    }
+  } catch (error) {
+    alert(`❌ Error al cambiar árbitro: ${error.message}`);
+  } finally {
+    mostrarSpinner(false);
+  }
+}
+
+// Función para recuperar tokens (nueva)
+async function recuperarTokens() {
+  const tokenAddress = prompt("Ingrese la dirección del token a recuperar:");
+  if (!tokenAddress) return;
+  
+  const amount = prompt("Ingrese la cantidad a recuperar (en unidades del token):");
+  if (!amount) return;
+  
+  try {
+    mostrarSpinner(true);
+    await contract.methods.recuperarTokensERC20(tokenAddress, amount)
+      .send({ from: cuenta });
+    
+    alert(`✅ Tokens recuperados correctamente`);
+  } catch (error) {
+    alert(`❌ Error al recuperar tokens: ${error.message}`);
+  } finally {
+    mostrarSpinner(false);
+  }
+}
+
+    // Función para cambiar comisión (nueva)
+async function cambiarComision() {
+  const nuevaComision = prompt("Ingrese nuevo porcentaje de comisión (0-10):", "1");
+  if (nuevaComision === null) return;
+  
+  try {
+    mostrarSpinner(true);
+    await contract.methods.cambiarComision(nuevaComision)
+      .send({ from: cuenta });
+    
+    alert(`✅ Comisión cambiada a ${nuevaComision}%`);
+  } catch (error) {
+    alert(`❌ Error al cambiar comisión: ${error.message}`);
+  } finally {
+    mostrarSpinner(false);
+  }
+}
+    
+    // Función para resolver disputas (actualizada para el árbitro)
+async function resolverDisputa(id, aFavorDelVendedor) {
+  try {
+    mostrarSpinner(true);
+    
+    await contract.methods.resolverDisputa(id, aFavorDelVendedor)
+      .send({ from: cuenta });
+    
+    alert(`✅ Disputa resuelta a favor del ${aFavorDelVendedor ? 'Vendedor' : 'Comprador'}`);
+    await cargarAcuerdos();
+    
+  } catch (error) {
+    console.error("Error al resolver disputa:", error);
+    alert(`❌ Error: ${error.message}`);
+  } finally {
+    mostrarSpinner(false);
+  }
+}
+    
+    // ----------------------------------------
+    // Event Listeners
+    // ----------------------------------------
+    
+    connectBtn.addEventListener("click", () => {
+      cuenta ? desconectarWallet() : conectarWallet();
+    });
+    
+    refrescarAcuerdosBtn.addEventListener("click", cargarAcuerdos);
+    
+    // Verificar si ya está conectado
+    if (typeof window.ethereum !== "undefined") {
+      window.ethereum.on("accountsChanged", (accounts) => {
+        if (accounts.length === 0) {
+          desconectarWallet();
+        } else {
+          cuenta = accounts[0];
+          statusDiv.textContent = `✅ Conectado como Mediador: ${formatAddress(cuenta)}`;
+          cargarAcuerdos();
+        }
+      });
+      
+      window.ethereum.on("chainChanged", () => location.reload());
+    }
+  </script>
+</body>
+</html>

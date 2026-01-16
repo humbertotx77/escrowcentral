@@ -2,7 +2,7 @@
 <html>
 <head>
   <title>Escrow DApp con MetaMask</title>
-  <script src="https://cdn.jsdelivr.net/npm/web3@1.10.0/dist/web3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.8.0/dist/web3.min.js"></script>
 </head>
 <body>
   <button id="connectBtn">Conectar Wallet</button>
@@ -10,7 +10,7 @@
 
   <h3>Crear Acuerdo</h3>
   <label><input type="checkbox" id="usarToken"/> Usar Token ERC-20</label><br>
-  <input id="tokenAddress" placeholder="Dirección Token (solo si usas token)" style="width: 300px;" /><br>
+  <input id="tokenAddress" placeholder="Dirección Token (solo si usas token)" style="width: 300px;" disabled /><br>
   <input id="vendedor" placeholder="Dirección Vendedor" style="width: 300px;" />
   <input id="nombreComprador" placeholder="Nombre Comprador" />
   <input id="nombreVendedor" placeholder="Nombre Vendedor" />
@@ -24,93 +24,353 @@
     let usaToken = false;
     let tokenContract;
 
-    const CONTRACT_ABI = [ /* ABI de EscrowCentral aquí */ ];
-    const CONTRACT_ADDRESS = "0x15dd0Bc00c033143157B518E95087073981C9ed9";
-
-    // ABI mínimo ERC20 para approve y transferFrom
-    const ERC20_ABI = [
-      {"constant":false,"inputs":[{"name":"_spender","type":"address"},{"name":"_value","type":"uint256"}],"name":"approve","outputs":[{"name":"","type":"bool"}],"type":"function"},
-      {"constant":true,"inputs":[],"name":"decimals","outputs":[{"name":"","type":"uint8"}],"type":"function"},
+    // ABI completo según tu contrato escrow
+    const CONTRACT_ABI = [
+      {
+        "inputs": [],
+        "stateMutability": "nonpayable",
+        "type": "constructor"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          { "indexed": false, "internalType": "uint256", "name": "id", "type": "uint256" },
+          { "indexed": false, "internalType": "address", "name": "comprador", "type": "address" },
+          { "indexed": false, "internalType": "address", "name": "vendedor", "type": "address" },
+          { "indexed": false, "internalType": "uint256", "name": "monto", "type": "uint256" }
+        ],
+        "name": "AcuerdoCreado",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          { "indexed": false, "internalType": "uint256", "name": "id", "type": "uint256" }
+        ],
+        "name": "DisputaAbierta",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          { "indexed": false, "internalType": "uint256", "name": "id", "type": "uint256" },
+          { "indexed": false, "internalType": "bool", "name": "aFavorDelVendedor", "type": "bool" }
+        ],
+        "name": "DisputaResuelta",
+        "type": "event"
+      },
+      {
+        "anonymous": false,
+        "inputs": [
+          { "indexed": false, "internalType": "uint256", "name": "id", "type": "uint256" }
+        ],
+        "name": "EntregaAprobada",
+        "type": "event"
+      },
+      {
+        "inputs": [
+          { "internalType": "uint256", "name": "_id", "type": "uint256" }
+        ],
+        "name": "abrirDisputa",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "name": "acuerdos",
+        "outputs": [
+          { "internalType": "address", "name": "comprador", "type": "address" },
+          { "internalType": "address", "name": "vendedor", "type": "address" },
+          { "internalType": "uint256", "name": "monto", "type": "uint256" },
+          { "internalType": "string", "name": "nombreComprador", "type": "string" },
+          { "internalType": "string", "name": "nombreVendedor", "type": "string" },
+          { "internalType": "bool", "name": "aprobado", "type": "bool" },
+          { "internalType": "bool", "name": "disputa", "type": "bool" },
+          { "internalType": "bool", "name": "activo", "type": "bool" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "uint256", "name": "_id", "type": "uint256" }
+        ],
+        "name": "aprobarEntrega",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "arbitro",
+        "outputs": [
+          { "internalType": "address", "name": "", "type": "address" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "uint256", "name": "nuevaComision", "type": "uint256" }
+        ],
+        "name": "cambiarComision",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "comisionPorcentaje",
+        "outputs": [
+          { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "contador",
+        "outputs": [
+          { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "address", "name": "_vendedor", "type": "address" },
+          { "internalType": "string", "name": "_nombreComprador", "type": "string" },
+          { "internalType": "string", "name": "_nombreVendedor", "type": "string" }
+        ],
+        "name": "iniciarEscrowETH",
+        "outputs": [
+          { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "payable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "address", "name": "_vendedor", "type": "address" },
+          { "internalType": "string", "name": "_nombreComprador", "type": "string" },
+          { "internalType": "string", "name": "_nombreVendedor", "type": "string" },
+          { "internalType": "uint256", "name": "_monto", "type": "uint256" }
+        ],
+        "name": "iniciarEscrowToken",
+        "outputs": [
+          { "internalType": "uint256", "name": "", "type": "uint256" }
+        ],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "uint256", "name": "_id", "type": "uint256" },
+          { "internalType": "bool", "name": "liberarAlVendedor", "type": "bool" }
+        ],
+        "name": "resolverDisputa",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [
+          { "internalType": "address", "name": "_token", "type": "address" }
+        ],
+        "name": "setToken",
+        "outputs": [],
+        "stateMutability": "nonpayable",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "token",
+        "outputs": [
+          { "internalType": "contract IERC20", "name": "", "type": "address" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      },
+      {
+        "inputs": [],
+        "name": "usaToken",
+        "outputs": [
+          { "internalType": "bool", "name": "", "type": "bool" }
+        ],
+        "stateMutability": "view",
+        "type": "function"
+      }
     ];
 
-    async function conectar() {
-      if (window.ethereum && window.ethereum.isMetaMask) {
-        try {
-          await window.ethereum.request({ method: 'eth_requestAccounts' });
-          web3 = new Web3(window.ethereum);
-          const cuentas = await web3.eth.getAccounts();
-          cuenta = cuentas[0];
-          contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
-          document.getElementById("status").innerText = "Conectado con MetaMask: " + cuenta;
-          document.getElementById("crearBtn").disabled = false;
-        } catch (error) {
-          alert("Error al conectar MetaMask: " + error.message);
-        }
-      } else {
-        alert("MetaMask no está disponible. Instálalo o actívalo.");
-      }
-    }
+    const CONTRACT_ADDRESS = "0x15dd0Bc00c033143157B518E95087073981C9ed9";
 
+    // ABI mínimo ERC20 para approve y decimals
+    const ERC20_ABI = [
+      {
+        "constant": false,
+        "inputs": [
+          { "name": "_spender", "type": "address" },
+          { "name": "_value", "type": "uint256" }
+        ],
+        "name": "approve",
+        "outputs": [{ "name": "", "type": "bool" }],
+        "type": "function"
+      },
+      {
+        "constant": true,
+        "inputs": [],
+        "name": "decimals",
+        "outputs": [{ "name": "", "type": "uint8" }],
+        "type": "function"
+      }
+    ];
+
+    window.onload = () => {
+      document.getElementById('connectBtn').onclick = conectarWallet;
+      document.getElementById('crearBtn').onclick = crearAcuerdo;
+      document.getElementById('usarToken').onchange = toggleToken;
+    };
+
+    async function conectarWallet() {
+  // Verificar si Ethereum está disponible
+  if (!window.ethereum) {
+    alert('Para interactuar con esta dApp, por favor instala MetaMask u otro wallet compatible.');
+    return;
+  }
+
+  try {
+    // Solicitar acceso a las cuentas
+    const cuentas = await window.ethereum.request({ 
+      method: 'eth_requestAccounts' 
+    });
+    
+    // Crear instancia de Web3
+    web3 = new Web3(window.ethereum);
+    cuenta = cuentas[0];
+    
+    // Actualizar UI
+    document.getElementById('status').innerText = `Conectado: ${acortarDireccion(cuenta)}`;
+    document.getElementById('crearBtn').disabled = false;
+    
+    // Crear instancia del contrato
+    contract = new web3.eth.Contract(CONTRACT_ABI, CONTRACT_ADDRESS);
+    
+    // Escuchar cambios de cuenta
+    window.ethereum.on('accountsChanged', (nuevasCuentas) => {
+      cuenta = nuevasCuentas[0] || null;
+      document.getElementById('status').innerText = cuenta 
+        ? `Conectado: ${acortarDireccion(cuenta)}` 
+        : 'Por favor conecta tu wallet';
+      document.getElementById('crearBtn').disabled = !cuenta;
+    });
+    
+    // Escuchar cambios de red
+    window.ethereum.on('chainChanged', () => {
+      window.location.reload(); // Recargar para evitar problemas con diferentes redes
+    });
+    
+  } catch (error) {
+    console.error('Error al conectar wallet:', error);
+    
+    // Manejo de errores más específico
+    if (error.code === 4001) {
+      alert('Por favor conecta tu wallet para continuar.');
+    } else {
+      alert(`Error al conectar: ${error.message}`);
+    }
+  }
+}
+
+// Función auxiliar para acortar direcciones
+function acortarDireccion(direccion) {
+  return `${direccion.substring(0, 6)}...${direccion.substring(direccion.length - 4)}`;
+}
+
+    function toggleToken() {
+      usaToken = document.getElementById('usarToken').checked;
+      document.getElementById('tokenAddress').disabled = !usaToken;
+    }
+    
+    
     async function crearAcuerdo() {
-      const vendedor = document.getElementById("vendedor").value;
-      const nombreComprador = document.getElementById("nombreComprador").value;
-      const nombreVendedor = document.getElementById("nombreVendedor").value;
-      const montoStr = document.getElementById("monto").value;
-      usaToken = document.getElementById("usarToken").checked;
-      const tokenAddress = document.getElementById("tokenAddress").value.trim();
-
-      if (!web3.utils.isAddress(vendedor)) {
-        alert("Dirección de vendedor inválida");
+    if (!web3 || !contract || !cuenta) {
+        mostrarError("Conecta tu wallet primero");
         return;
-      }
-
-      if (usaToken) {
-        if (!web3.utils.isAddress(tokenAddress)) {
-          alert("Dirección de token inválida");
-          return;
-        }
-      }
-
-      if (!montoStr || isNaN(montoStr) || Number(montoStr) <= 0) {
-        alert("Monto inválido");
-        return;
-      }
-
-      try {
-        if (usaToken) {
-          // Cargar contrato token
-          tokenContract = new web3.eth.Contract(ERC20_ABI, tokenAddress);
-
-          // Obtener decimales para ajustar monto
-          const decimals = await tokenContract.methods.decimals().call();
-          const montoToken = web3.utils.toBN(Number(montoStr) * (10 ** decimals));
-
-          // Primero aprobar el contrato Escrow para gastar tokens
-          await tokenContract.methods.approve(CONTRACT_ADDRESS, montoToken.toString())
-            .send({ from: cuenta });
-
-          // Cambiar token en el contrato Escrow (esto lo debe hacer el arbitro, ojo!)
-          // Aquí solo llamamos la función para iniciar escrow con token
-          const tx = await contract.methods.iniciarEscrowToken(vendedor, nombreComprador, nombreVendedor, montoToken.toString())
-            .send({ from: cuenta });
-
-          alert("Acuerdo con token creado. ID: " + tx.events.AcuerdoCreado.returnValues.id);
-        } else {
-          // Monto en wei para ETH
-          const montoWei = web3.utils.toWei(montoStr, "ether");
-          const tx = await contract.methods.iniciarEscrowETH(vendedor, nombreComprador, nombreVendedor)
-            .send({ from: cuenta, value: montoWei });
-
-          alert("Acuerdo con ETH creado. ID: " + tx.events.AcuerdoCreado.returnValues.id);
-        }
-      } catch (error) {
-        console.error("Error creando acuerdo:", error);
-        alert("Error al crear el acuerdo: " + error.message);
-      }
     }
 
-    document.getElementById("connectBtn").onclick = conectar;
-    document.getElementById("crearBtn").onclick = crearAcuerdo;
+    const vendedorAddr = vendedorInput.value.trim();
+    const nombreComprador = nombreCompradorInput.value.trim();
+    const nombreVendedor = nombreVendedorInput.value.trim();
+    const usaToken = usaTokenCheckbox.checked;
+    const tokenAddress = usaToken ? tokenAddressInput.value.trim() : "0x0000000000000000000000000000000000000000";
+    const montoEth = parseFloat(montoInput.value);
+
+    // Validaciones de entrada
+    if (!web3.utils.isAddress(vendedorAddr)) {
+        mostrarError("Dirección del vendedor inválida");
+        return;
+    }
+    if (montoEth <= 0) {
+        mostrarError("Monto debe ser mayor a 0");
+        return;
+    }
+    if (usaToken && !web3.utils.isAddress(tokenAddress)) {
+        mostrarError("Dirección de token inválida");
+        return;
+    }
+
+    try {
+        const montoWei = web3.utils.toWei(montoEth.toString(), "ether");
+        mostrarTxStatus("Enviando transacción...");
+        mostrarSpinner(true);
+
+        const txObject = contract.methods.iniciarEscrow(
+            vendedorAddr, 
+            nombreComprador, 
+            nombreVendedor, 
+            usaToken, 
+            tokenAddress, 
+            montoWei
+        );
+
+        const receipt = await sendTransactionWithRetry(txObject, usaToken ? 0 : montoWei);
+        
+        mostrarTxStatus("Acuerdo creado correctamente");
+        await actualizarBalance();
+        await cargarAcuerdos();
+    } catch (error) {
+        if (error.code === 4001 || error.message.includes("User denied")) {
+            mostrarError("Transacción rechazada por el usuario");
+        } 
+        else if (error.message.includes("gas required exceeds allowance")) {
+            mostrarError("Límite de gas insuficiente. Intenta con un límite mayor");
+        }
+        else if (error.message.includes("revert")) {
+            // Mensajes más específicos para diferentes tipos de revert
+            if (error.message.includes("El vendedor no puede ser el comprador")) {
+                mostrarError("El vendedor no puede ser el mismo que el comprador");
+            } else {
+                mostrarError("El contrato ha revertido la transacción");
+            }
+        }
+        else if (error.message.includes("insufficient funds")) {
+            mostrarError("Saldo insuficiente para completar la transacción");
+        }
+        else if (error.message.includes("invalid address")) {
+            mostrarError("Dirección inválida en los parámetros");
+        }
+        else {
+            console.error("Error detallado en crearAcuerdo:", error);
+            mostrarError("Error al crear el acuerdo: " + error.message);
+        }
+    } finally {
+        mostrarSpinner(false);
+    }
+}
+
   </script>
 </body>
 </html>
